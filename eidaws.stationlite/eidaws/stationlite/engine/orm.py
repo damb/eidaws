@@ -6,6 +6,7 @@ EIDA NG stationlite ORM.
 import datetime
 
 from sqlalchemy import (
+    Boolean,
     Column,
     Integer,
     Float,
@@ -175,6 +176,7 @@ class Routing(EpochMixin, LastSeenMixin, ORMBase):
 class Endpoint(ORMBase):
 
     service_ref = Column(Integer, ForeignKey("service.id"), index=True)
+    datacenter_ref = Column(Integer, ForeignKey("datacenter.id"))
     url = Column(String(LENGTH_URL), nullable=False)
 
     # many to many ChannelEpoch<->Endpoint
@@ -183,6 +185,7 @@ class Endpoint(ORMBase):
     )
 
     service = relationship("Service", back_populates="endpoints")
+    datacenter = relationship("DataCenter", back_populates="endpoints")
 
     def __repr__(self):
         return "<Endpoint(url=%s)>" % self.url
@@ -198,6 +201,18 @@ class Service(ORMBase):
 
     def __repr__(self):
         return "<Service(name=%s)>" % self.name
+
+
+class DataCenter(LastSeenMixin, ORMBase):
+    url = Column(String(LENGTH_URL), nullable=False)
+    enabled = Column(Boolean, nullable=False, default=True)
+
+    endpoints = relationship(
+        "Endpoint", back_populates="datacenter", cascade="all, delete-orphan"
+    )
+
+    def __repr__(self):
+        return f"<DataCenter(url={self.url})>"
 
 
 class StreamEpochGroup(CodeMixin, ORMBase):
