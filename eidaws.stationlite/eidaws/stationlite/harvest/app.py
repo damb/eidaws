@@ -258,6 +258,9 @@ class RoutingHarvester(Harvester):
         _services = [f"{self.NS_ROUTINGXML}{s}" for s in self._services]
 
         self.logger.debug(f"Harvesting routes for: {self.url!r}")
+        datacenter = self._emerge_one_or_none(
+            session, orm.DataCenter, {"url": self.url}
+        )
         # event driven parsing
         for event, route_element in etree.iterparse(
             self.config, events=("end",), tag=route_tag
@@ -355,7 +358,9 @@ class RoutingHarvester(Harvester):
                             "Missing 'address' attrib."
                         )
 
-                    service = self._emerge_service(session, service_tag)
+                    service = self._emerge_one_or_none(
+                        session, orm.Service, {"name": service_tag}
+                    )
                     self.logger.debug(
                         f"Processing routes for {stream!r}"
                         f"(service={service_element.tag}, "
@@ -419,7 +424,16 @@ class RoutingHarvester(Harvester):
                                 continue
 
                             endpoints.append(
-                                self._emerge_endpoint(session, url, service)
+                                self._emerge_one_or_none(
+                                    session,
+                                    orm.Endpoint,
+                                    {"url": url},
+                                    {
+                                        "url": url,
+                                        "service": service,
+                                        "datacenter": datacenter,
+                                    },
+                                )
                             )
 
                         for endpoint in endpoints:
@@ -478,46 +492,29 @@ class RoutingHarvester(Harvester):
 
         return nets, stas, chas
 
-    def _emerge_service(self, session, service_tag):
+    def _emerge_one_or_none(
+        self, session, orm_type, filter_dict, attr_dict=None
+    ):
         """
-        Factory method for a :py:class:`orm.Service` object.
+        Factory method for `orm_type` with filters identified by `kwargs`.
         """
+        query = session.query(orm_type)
+        for field, value in filter_dict.items():
+            query = query.filter(getattr(orm_type, field) == value)
+
         try:
-            service = (
-                session.query(orm.Service)
-                .filter(orm.Service.name == service_tag)
-                .one_or_none()
-            )
+            retval = query.one_or_none()
         except MultipleResultsFound as err:
             raise self.IntegrityError(err)
 
-        if service is None:
-            service = orm.Service(name=service_tag)
-            session.add(service)
-            self.logger.debug(f"Created new service object {service!r}")
+        if retval is None:
+            attr_dict = attr_dict or filter_dict
+            retval = orm_type(**attr_dict)
+            session.add(retval)
+            self.logger.debug(f"Created new ORM object {retval!r}")
 
-        return service
+        return retval
 
-    def _emerge_endpoint(self, session, url, service):
-        """
-        Factory method for a :py:class:`orm.Endpoint` object.
-        """
-
-        try:
-            endpoint = (
-                session.query(orm.Endpoint)
-                .filter(orm.Endpoint.url == url)
-                .one_or_none()
-            )
-        except MultipleResultsFound as err:
-            raise self.IntegrityError(err)
-
-        if endpoint is None:
-            endpoint = orm.Endpoint(url=url, service=service)
-            session.add(endpoint)
-            self.logger.debug(f"Created new endpoint object {endpoint!r}")
-
-        return endpoint
 
     def _emerge_network(self, session, network):
         """
